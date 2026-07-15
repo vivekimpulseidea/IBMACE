@@ -1,0 +1,14 @@
+spacy>=3.7.0
+transformers>=4.38.0
+torch>=2.2.0
+textstat>=0.7.3
+langgraph>=0.0.30
+langchain-core>=0.1.30
+langchain-openai>=0.1.0
+qdrant-client>=1.8.0
+pydantic>=2.6.0
+python-dotenv>=1.0.0
+pytest>=8.0.0
+sentence-transformers>=3.0.0
+numpy>=1.26.0
+streamlit>=1.35.0
