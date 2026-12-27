@@ -4,13 +4,20 @@ import requests
 from dataclasses import dataclass
 from typing import Optional
 
+from config.settings import (
+    LOCAL_LLM_BASE_URL,
+    LOCAL_LLM_MODEL,
+    LOCAL_LLM_TIMEOUT,
+    LOCAL_LLM_TEMPERATURE,
+)
+
 
 @dataclass
 class LocalLLMConfig:
-    base_url: str = "http://localhost:11434"
-    model: str = "llama3.2:3b"
-    timeout: int = 120
-    temperature: float = 0.1
+    base_url: str = LOCAL_LLM_BASE_URL
+    model: str = LOCAL_LLM_MODEL
+    timeout: int = LOCAL_LLM_TIMEOUT
+    temperature: float = LOCAL_LLM_TEMPERATURE
 
 class LocalLLMClient:
     def __init__(self, config: Optional[LocalLLMConfig] = None):

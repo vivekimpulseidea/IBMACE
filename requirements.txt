@@ -1,14 +1,28 @@
-spacy>=3.7.0
-transformers>=4.38.0
-torch>=2.2.0
-textstat>=0.7.3
-langgraph>=0.0.30
-langchain-core>=0.1.30
-langchain-openai>=0.1.0
-qdrant-client>=1.8.0
-pydantic>=2.6.0
+# --- Orchestration ---------------------------------------------
+langgraph>=0.2.0
 python-dotenv>=1.0.0
-pytest>=8.0.0
-sentence-transformers>=3.0.0
-numpy>=1.26.0
+
+# --- Vector retrieval (Layer 5) ---------------------------------
+qdrant-client>=1.9.0
+
+# --- Local LLM client (Layer 5) ---------------------------------
+requests>=2.31.0
+
+# --- NLP -- Layer 1 & 2 ------------------------------------------
+# spaCy + English model (download separately: python -m spacy download en_core_web_sm)
+spacy>=3.7.0
+sentence-transformers>=2.7.0
+
+# Optional: used for zero-shot domain classification in Layer 2 if
+# installed; domain_classification.py falls back to keyword scoring
+# when transformers is unavailable.
+transformers>=4.40.0
+
+# Readability / complexity scoring (Layer 2)
+textstat>=0.7.0
+
+# --- UI -----------------------------------------------------------
 streamlit>=1.35.0
+
+# --- Development / testing ----------------------------------------
+pytest>=8.0.0

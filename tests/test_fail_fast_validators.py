@@ -33,6 +33,24 @@ def test_validate_security_fails_on_raw_account_id():
 
 
 
-def test_validate_compliance_fails_without_banking_system():
+def test_validate_compliance_fails_without_banking_system_for_banking_domain():
     with pytest.raises(ValidationError):
-        validate_compliance({"complexity_assessment": "LOW"})
+        validate_compliance(
+            {"domain": "banking_wealth_management", "complexity_assessment": "LOW"}
+        )
+
+
+def test_validate_compliance_allows_general_domain_without_banking_system():
+    validate_compliance({"domain": "general_integration", "complexity_assessment": "LOW"})
+
+
+
+def test_validate_compliance_fails_on_unknown_banking_system():
+    with pytest.raises(ValidationError):
+        validate_compliance(
+            {
+                "domain": "payment_processing",
+                "banking_system": None,
+                "complexity_assessment": "LOW",
+            }
+        )

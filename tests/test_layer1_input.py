@@ -47,9 +47,31 @@ def test_process_raw_input_extracts_integration_metadata():
 
     intents = result["intents_and_entities"]
     assert intents["intent"] == "generate_esql_mapping"
+    assert intents["artifacts_required"] == ["esql"]
     assert "MQ" in intents["protocols"]
     assert "REST" in intents["protocols"]
     assert "XML" in intents["formats"]
     assert "JSON" in intents["formats"]
     assert intents["actions"] == ["transform"]
     assert any(item["type"] == "REDACTED_ACCOUNT" for item in intents["redactions"])
+
+
+def test_artifacts_required_is_multi_label_not_mutually_exclusive():
+    # Regression test: a requirement mentioning both transformation and
+    # schema validation must require both artifacts, not have "schema"
+    # silently suppress ESQL generation the way the old single-intent
+    # priority chain did.
+    result = process_raw_input(
+        "Transform the inbound XML message and validate it against the customer schema."
+    )
+    intents = result["intents_and_entities"]
+
+    assert intents["artifacts_required"] == ["esql", "xsd"]
+    assert intents["intent"] == "generate_integration_artifacts"
+
+
+def test_artifacts_required_defaults_to_both_with_no_specific_signal():
+    result = process_raw_input("Generate the integration for Core-WM account processing.")
+    intents = result["intents_and_entities"]
+
+    assert intents["artifacts_required"] == ["esql", "xsd"]

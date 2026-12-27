@@ -23,6 +23,7 @@ htmlcov/
 # Environment secrets
 .env
 .env.*
+!.env.example
 
 # IDE / OS
 .idea/
@@ -33,3 +34,9 @@ Thumbs.db
 
 # Local data (Qdrant persistence, etc.)
 docker-data/
+
+# Mined from a real ACE project; must not be published
+src/layer5_generators/patterns/real_patterns.json
+
+# Generated service packages
+output/

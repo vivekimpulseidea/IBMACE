@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Revised Architecture — Agentic Integration Code Generator</title>
+<style>
+  :root{
+    --ink:#1c1c1e;
+    --muted:#6b6b70;
+    --line:#3b6fa5;
+    --l1:#9b3fd1; --l1bg:#f4e9fb;
+    --l2:#3b6fa5; --l2bg:#e9f1fa;
+    --l3:#b5651d; --l3bg:#fbe9da;
+    --l4:#a3373d; --l4bg:#f7e2e3;
+    --l5:#3f8a4a; --l5bg:#e7f3e9;
+    --l6:#b32f9e; --l6bg:#f7e3f3;
+    --gate:#b8860b; --gatebg:#fbf1d6;
+    --l7:#54565a; --l7bg:#e9e9ea;
+    --prod:#1f7a72; --prodbg:#e1f2ef;
+    --new:#d6451f;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0; padding:28px 18px 60px;
+    background:#fbfaf8;
+    font-family:'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif;
+    color:var(--ink);
+  }
+  .wrap{max-width:1180px; margin:0 auto;}
+  h1{font-size:1.25rem; margin:0 0 4px;}
+  .sub{color:var(--muted); font-size:0.85rem; margin:0 0 22px;}
+  .legend{
+    display:flex; flex-wrap:wrap; gap:14px; align-items:center;
+    font-size:0.72rem; color:var(--muted); margin-bottom:20px;
+    border:1px dashed #d8d4cc; border-radius:8px; padding:10px 14px;
+    background:#fff;
+  }
+  .legend b{color:var(--ink);}
+  .swatch{display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:5px; vertical-align:middle;}
+  .pipeline{display:flex; flex-direction:column; gap:6px;}
+  .connector{
+    display:flex; justify-content:center; align-items:center;
+    height:14px; color:#9aa6b2; font-size:13px;
+  }
+  .layer{
+    border:2px solid var(--c); border-radius:10px; background:var(--bg);
+    padding:10px 16px 14px;
+  }
+  .layer-title{
+    font-weight:700; font-size:0.9rem; margin-bottom:8px; color:var(--ink);
+    display:flex; align-items:baseline; gap:8px; flex-wrap:wrap;
+  }
+  .tool-tag{font-weight:600; font-size:0.78rem; color:var(--c); margin-left:auto;}
+  .items{display:flex; gap:8px; flex-wrap:wrap;}
+  .item{
+    background:var(--c); color:#fff; border-radius:6px;
+    padding:8px 10px; font-size:0.78rem; font-weight:600;
+    line-height:1.25; flex:1 1 140px; min-width:120px;
+    box-shadow:0 1px 2px rgba(0,0,0,0.08);
+  }
+  .item small{display:block; font-weight:400; font-size:0.68rem; opacity:0.9; margin-top:2px;}
+  .item.changed{outline:2px dashed var(--new); outline-offset:2px;}
+  .item.newitem{outline:2px solid var(--new); outline-offset:2px;}
+  .tag{
+    font-size:0.62rem; font-weight:800; color:var(--new); background:#fff;
+    border:1px solid var(--new); border-radius:10px; padding:1px 6px; margin-left:6px;
+    vertical-align:middle;
+  }
+  .note{font-size:0.7rem; color:var(--muted); margin-top:6px; font-style:italic;}
+  .cicd{
+    background:#f5d56b; border:2px solid #c79a1f; border-radius:8px;
+    text-align:center; font-weight:700; font-size:0.82rem; padding:6px;
+  }
+  .gate-row{display:flex; gap:10px; flex-wrap:wrap;}
+  .gate-box{
+    flex:1 1 160px; background:var(--gate); color:#fff; border-radius:6px;
+    padding:8px 10px; font-size:0.78rem; font-weight:600;
+  }
+  .gate-box small{display:block; font-weight:400; font-size:0.68rem; opacity:0.9; margin-top:2px;}
+  .feedback{
+    margin-top:26px; border:1px dashed var(--prod); border-radius:10px;
+    padding:12px 16px; background:#fff; font-size:0.78rem; color:var(--ink);
+  }
+  .feedback h3{margin:0 0 8px; font-size:0.85rem; color:var(--prod);}
+  .feedback ul{margin:0; padding-left:18px;}
+  .feedback li{margin-bottom:4px;}
+  .prodlayer .items .item{background:var(--prod);}
+  .arrowdown::after{content:"↓"; font-size:16px;}
+  .arrowup::after{content:"↑"; font-size:16px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Architecture — Agentic IBM Integration Code Generator</h1>
+  <p class="sub">Changes from v1 are outlined in orange. New layers/items are solid-outlined and tagged.</p>
+
+  <div class="legend">
+    <span><span class="swatch" style="background:var(--new)"></span><b>Orange outline</b> = changed or new in this revision</span>
+    <span><b>Solid line</b> = main forward data flow</span>
+    <span><b>Dashed line</b> = feedback / learning loop</span>
+  </div>
+
+  <div class="pipeline">
+
+    <!-- LAYER 1 -->
+    <div class="layer" style="--c:var(--l1); --bg:var(--l1bg);">
+      <div class="layer-title">Layer 1 · Input Processing <span class="tool-tag">Hugging Face Transformers + spaCy</span></div>
+      <div class="items">
+        <div class="item">Natural Language Input</div>
+        <div class="item">Intent Recognition</div>
+        <div class="item">Context Extraction</div>
+        <div class="item">Requirements Analysis</div>
+        <div class="item changed">PII / Secrets Redaction<span class="tag">NEW</span><small>Strips account numbers, credentials, customer data before anything is logged or embedded</small></div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 2 -->
+    <div class="layer" style="--c:var(--l2); --bg:var(--l2bg);">
+      <div class="layer-title">Layer 2 · NLP Processing <span class="tool-tag">Transformers + BERT + Textstat</span></div>
+      <div class="items">
+        <div class="item">Entity Extraction</div>
+        <div class="item">Domain Classification</div>
+        <div class="item">Banking System Detection</div>
+        <div class="item">Semantic Embedding</div>
+        <div class="item">Complexity Assessment</div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 3 -->
+    <div class="layer" style="--c:var(--l3); --bg:var(--l3bg);">
+      <div class="layer-title">Layer 3 · Agentic AI Intelligence <span class="tool-tag">CrewAI</span></div>
+      <div class="items">
+        <div class="item">Planning Agent</div>
+        <div class="item">Reasoning Agent<small>Code inference, pattern matching</small></div>
+        <div class="item">Memory Agent<small>Context + history tracking</small></div>
+        <div class="item">Execution Agent</div>
+        <div class="item">Monitoring Agent<small>Now receives QA <em>and</em> production signals</small></div>
+        <div class="item">Learning Agent<small>Retrains/updates patterns from real outcomes</small></div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 4 -->
+    <div class="layer" style="--c:var(--l4); --bg:var(--l4bg);">
+      <div class="layer-title">Layer 4 · AI Workflow Orchestration <span class="tool-tag changed-text">LangGraph</span></div>
+      <div class="items">
+        <div class="item">Task Scheduler</div>
+        <div class="item">Dependency Manager</div>
+        <div class="item">Parallel Executor</div>
+        <div class="item">Error Handler</div>
+        <div class="item">State Manager</div>
+        <div class="item">Result Aggregator</div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 5 -->
+    <div class="layer" style="--c:var(--l5); --bg:var(--l5bg);">
+      <div class="layer-title">Layer 5 · Specialized AI Generators <span class="tool-tag">Qdrant</span></div>
+      <div class="items">
+        <div class="item">Service Selection Generator<small>RAG + vector search</small></div>
+        <div class="item">ESQL Code Generator<small>RAG + vector search</small></div>
+        <div class="item">Protocol Converter<small>XML→JSON, MQ→HTTP</small></div>
+        <div class="item">XSD Schema Generator<small>schema validation</small></div>
+        <div class="item">Configuration Generator<small>RAG + vector search</small></div>
+        <div class="item">Testing Asset Generator<small>RAG + vector search</small></div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 6 -->
+    <div class="layer" style="--c:var(--l6); --bg:var(--l6bg);">
+      <div class="layer-title">Layer 6 · AI-Powered Quality Assurance <span class="tool-tag">pytest <span class="tag">reordered: fail-fast first</span></span></div>
+      <div class="items">
+        <div class="item changed">1 · ESQL Syntax Validator</div>
+        <div class="item changed">2 · Schema Validator</div>
+        <div class="item">3 · Security Validator</div>
+        <div class="item">4 · Compliance Checker<small>PCI-DSS, SOX, data residency</small></div>
+        <div class="item">5 · Integration Tester</div>
+        <div class="item">6 · Performance Tester</div>
+      </div>
+      <div class="note">Cheap, fast checks run first so expensive integration/perf tests aren't wasted on code that fails basic syntax.</div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- NEW: HUMAN REVIEW GATE -->
+    <div class="layer" style="--c:var(--gate); --bg:var(--gatebg);">
+      <div class="layer-title">Human Review &amp; Approval Gate <span class="tag">NEW LAYER</span></div>
+      <div class="gate-row">
+        <div class="gate-box">Risk / Diff Summary<small>Auto-generated explanation of what changed and why</small></div>
+        <div class="gate-box">Reviewer Sign-off<small>Named human approver of record</small></div>
+        <div class="gate-box">Approval Status<small>Blocks Layer 7 until approved</small></div>
+      </div>
+      <div class="note">Required before any banking-domain artifact reaches the CI/CD pipeline — no fully autonomous deploys.</div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <div class="cicd">Secure CI / CD Pipeline</div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- LAYER 7 -->
+    <div class="layer" style="--c:var(--l7); --bg:var(--l7bg);">
+      <div class="layer-title">Layer 7 · Service Package Assembly <span class="tool-tag">IBM Integration Toolkit · Helm</span></div>
+      <div class="items">
+        <div class="item">ESQL Code</div>
+        <div class="item">Mappings</div>
+        <div class="item">Schema</div>
+        <div class="item">Configs</div>
+        <div class="item">Tests</div>
+        <div class="item">Documentation</div>
+        <div class="item">BAR Files</div>
+        <div class="item">Examples</div>
+        <div class="item">Deployment</div>
+        <div class="item">Monitoring Hooks</div>
+      </div>
+    </div>
+
+    <div class="connector arrowdown"></div>
+
+    <!-- NEW: PRODUCTION MONITORING -->
+    <div class="layer prodlayer" style="--c:var(--prod); --bg:var(--prodbg);">
+      <div class="layer-title">Production Deployment &amp; Telemetry <span class="tag">NEW LAYER</span></div>
+      <div class="items">
+        <div class="item">Live Service Metrics</div>
+        <div class="item">Incident / Rollback Signals</div>
+        <div class="item">Real-world Accuracy Feedback</div>
+      </div>
+      <div class="note">Closes the loop that v1 was missing: production outcomes, not just QA failures, feed the Learning Agent.</div>
+    </div>
+
+  </div>
+
+  <div class="feedback">
+    <h3>Feedback loops (dashed, not in v1's single arrow)</h3>
+    <ul>
+      <li><b>Loop A — QA → Monitoring Agent:</b> failed validations in Layer 6 still route back to Layer 3, as in v1.</li>
+      <li><b>Loop B — Production → Learning Agent (new):</b> live telemetry and incidents from the deployed service flow back to the Learning Agent, so future generations improve from real outcomes, not only from pre-deployment tests.</li>
+      <li><b>Loop C — Approval decisions → Learning Agent (new):</b> human edits/rejections at the approval gate are logged as labeled training signal — the highest-quality feedback in the system, since it's human-verified.</li>
+    </ul>
+  </div>
+
+</div>
+</body>
+</html>

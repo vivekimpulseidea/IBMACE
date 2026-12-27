@@ -4,6 +4,16 @@ from typing import Dict, Any,List
 
 from src.layer5_generators.local_llm import LocalLLMClient
 
+def _direction_line(domain_metadata: Dict[str, Any]) -> str:
+    if not domain_metadata.get("direction_attributed"):
+        return ""
+    source = domain_metadata.get("source", {})
+    target = domain_metadata.get("target", {})
+    src = "/".join(source.get("protocols", []) + source.get("formats", []))
+    tgt = "/".join(target.get("protocols", []) + target.get("formats", []))
+    return f"\nSource: {src}\nTarget: {tgt}\n"
+
+
 def build_esql_prompt(
     cleaned_input: str,
     domain_metadata: Dict[str, Any],
@@ -17,7 +27,7 @@ def build_esql_prompt(
 
     return f"""
 Generate IBM App Connect Enterprise / IBM Integration Bus ESQL for the request below.
-
+{_direction_line(domain_metadata)}
 Request:
 {cleaned_input}
 

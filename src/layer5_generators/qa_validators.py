@@ -1,42 +1,38 @@
+"""Backward-compatible shim; Layer 6 lives in src.layer6_qa."""
+
 from __future__ import annotations
 
-from typing import Dict, Any
-import re
+from typing import Any, Dict
+
+from src.layer6_qa.compliance import validate_compliance
+from src.layer6_qa.esql_syntax import validate_esql_syntax
+from src.layer6_qa.exceptions import ValidationError
+from src.layer6_qa.runner import run_fail_fast_validation as _run_report
+from src.layer6_qa.schema_syntax import validate_schema
+from src.layer6_qa.security import validate_security
+
+__all__ = [
+    "ValidationError",
+    "validate_esql_syntax",
+    "validate_schema",
+    "validate_security",
+    "validate_compliance",
+    "run_fail_fast_validation",
+]
 
 
-class ValidationError(Exception):
-    pass
-
-
-def validate_esql_syntax(esql: str) -> None:
-    if "CREATE COMPUTE MODULE" not in esql:
-        raise ValidationError("ESQL missing CREATE COMPUTE MODULE")
-    if "Main" not in esql:
-        raise ValidationError("ESQL missing Main() function")
-
-
-def validate_schema(xsd: str) -> None:
-    if "<xsd:schema" not in xsd:
-        raise ValidationError("XSD missing <xsd:schema>")
-    if "xmlns:xsd" not in xsd:
-        raise ValidationError("XSD missing xsd namespace")
-
-
-def validate_security(cleaned_input: str, esql: str, xsd: str) -> None:
-    forbidden = [r"ACC-\d+", r"password", r"secret", r"api[_-]?key"]
-    corpus = "\n".join([cleaned_input, esql, xsd])
-    for pattern in forbidden:
-        if re.search(pattern, corpus, flags=re.IGNORECASE):
-            raise ValidationError(f"Security validation failed for pattern: {pattern}")
-
-
-def validate_compliance(domain_metadata: Dict[str, Any]) -> None:
-    if "banking_system" not in domain_metadata:
-        raise ValidationError("Compliance validation failed: banking_system missing")
-
-
-def run_fail_fast_validation(cleaned_input: str, domain_metadata: Dict[str, Any], esql: str, xsd: str) -> None:
-    validate_esql_syntax(esql)
-    validate_schema(xsd)
-    validate_security(cleaned_input, esql, xsd)
-    validate_compliance(domain_metadata)
+def run_fail_fast_validation(
+    cleaned_input: str,
+    domain_metadata: Dict[str, Any],
+    esql: str,
+    xsd: str,
+) -> None:
+    report = _run_report(
+        cleaned_input=cleaned_input,
+        domain_metadata=domain_metadata,
+        esql=esql,
+        xsd=xsd,
+        artifacts_required=["esql", "xsd"],
+    )
+    if not report["passed"]:
+        raise ValidationError(report.get("error") or "QA validation failed")

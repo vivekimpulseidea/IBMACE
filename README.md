@@ -1,49 +1,176 @@
 # IBM ACE Agentic Generator PoC
 
-This proof of concept runs a local, laptop-friendly version of the agentic integration generator using LangGraph for orchestration, Qdrant as the single vector database, Ollama as the local LLM endpoint, and pytest for basic validation scaffolding.[file:1][file:2]
+A laptop-friendly proof of concept that turns a natural-language integration requirement into IBM App Connect Enterprise (ACE) / IBM Integration Bus artifacts (ESQL + XSD).
 
-## What this PoC does
+The pipeline runs locally with **LangGraph** orchestration, **Qdrant** for retrieval, **Ollama** for code generation, **sentence-transformers** for embeddings, and **pytest** for validation.
 
-The PoC implements the core Layer 1 to Layer 5 flow from the blueprint: input redaction, lightweight NLP analysis, planning, retrieval from Qdrant, and ESQL generation backed by a local LLM.[file:2] The broader architecture also defines Layer 6 quality checks, a human approval gate, and production telemetry loops; those are future extensions rather than full parts of this PoC.[file:1]
+## What it does
 
-## Local stack
+Given a plain-English requirement such as:
 
-- Python virtual environment on `D:\Vivek\IBM-ACE`
-- Qdrant in Docker Desktop with persistent storage on `D:\docker-data\qdrant`
-- Ollama running a local model on `http://localhost:11434`
-- Project-local config via `.env` and `config/settings.py`[file:2]
+> Transform customer inbound XML message from MQ channel for account ACC-12345 into a JSON REST payload.
+
+the pipeline:
+
+1. Redacts PII and extracts intent (Layer 1)
+2. Classifies domain, detects banking systems, assesses complexity, and embeds the text (Layer 2)
+3. Plans generation, reasons over patterns, tracks memory, and schedules tasks (Layer 3)
+4. Retrieves reference patterns from Qdrant and generates ESQL + XSD via Ollama (Layer 5)
+5. Runs fail-fast QA on syntax, security, and compliance (Layer 6)
+
+The broader blueprint in `architecture-revised.html` also defines a human approval gate, Layer 7 packaging, and production telemetry loops. Those are future extensions.
+
+## Pipeline
+
+```text
+Layer 1 Input → Layer 2 NLP → Layer 3 Agents → Layer 5 Generators → Layer 6 QA → END
+```
+
+LangGraph wiring lives in `main.py`. `src/layer4_workflow/` holds the shared `PipelineState` schema only — there is no Layer 4 node in the graph yet.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as User / Portal
+    participant M as main.py (LangGraph)
+    participant L1 as Layer 1 Input
+    participant L2 as Layer 2 NLP
+    participant L3 as Layer 3 Agents
+    participant L5 as Layer 5 Generators
+    participant Q as Qdrant
+    participant O as Ollama
+    participant L6 as Layer 6 QA
+
+    U->>M: run_pipeline(raw_input)
+    M->>L1: process_raw_input
+    L1-->>M: cleaned_input, intents_and_entities
+    M->>L2: process_nlp
+    L2-->>M: domain_metadata, embeddings
+    M->>L3: process_agents
+    L3-->>M: execution_plan, agent_logs, agent_context
+    M->>L5: search_examples + generate artifacts
+    L5->>Q: vector search (esql_pattern, schema_pattern)
+    Q-->>L5: retrieved patterns
+    L5->>O: POST /api/generate
+    O-->>L5: ESQL + XSD text
+    L5-->>M: generated_artifacts
+    M->>L6: run_fail_fast_validation
+    L6-->>M: pass or errors
+    M-->>U: PipelineState result
+```
+
+## Layer summary
+
+| Layer | Package | Status | Key outputs |
+|---|---|---|---|
+| 1 · Input | `src/layer1_input/` | Implemented | `cleaned_input`, `intents_and_entities` |
+| 2 · NLP | `src/layer2_nlp/` | Implemented | `domain_metadata`, `embeddings` |
+| 3 · Agents | `src/layer3_agents/` | Implemented | `execution_plan`, `agent_logs`, `agent_context` |
+| 4 · Workflow | `src/layer4_workflow/` | State schema only | `PipelineState` TypedDict |
+| 5 · Generators | `src/layer5_generators/` | Implemented | `generated_artifacts` (ESQL, XSD, protocol config) |
+| 6 · QA | `src/layer5_generators/qa_validators.py` | Implemented | validation pass/fail in `errors` |
+
+### Layer 1 — Input Processing
+
+- **Normalization** — Unicode NFKC, whitespace cleanup, 10k-char truncation
+- **PII redaction** — account numbers, SSN, email, phone, card, passwords, API keys
+- **Intent extraction** — spaCy NER + protocol/format/action keyword detection
+
+### Layer 2 — NLP Processing
+
+- **Entity extraction** — merges Layer 1 entities with integration-specific patterns
+- **Domain classification** — keyword scoring + optional BERT zero-shot (`distilbert-mnli`)
+- **Banking system detection** — Core-WM, Temenos-T24, Finacle, Murex, SWIFT, FIS
+- **Complexity assessment** — `textstat` metrics + protocol/format/action scoring
+- **Semantic embedding** — `sentence-transformers/all-MiniLM-L6-v2` (384-dim)
+
+### Layer 3 — Agentic Intelligence
+
+Six functional agents (CrewAI-compatible design, no CrewAI dependency yet):
+
+- **Planning** — builds `execution_plan` from intent and complexity
+- **Reasoning** — infers `protocol_config` (e.g. `MQ_TO_HTTP_CONFIG`) used by Layer 5
+- **Memory** — in-process run history with similar-run matching
+- **Execution** — maps plan steps to prioritized generator tasks
+- **Monitoring** — collects pre-QA error signals
+- **Learning** — produces recommendations and pattern-update hints
+
+### Layer 5 — Generators
+
+- Qdrant vector search for `esql_pattern` and `schema_pattern` examples
+- ESQL and XSD generation via `LocalLLMClient` (Ollama `/api/generate`)
+- `protocol_config` taken from Layer 3 reasoning, not hardcoded
+
+### Layer 6 — Fail-fast QA
+
+Runs in order: ESQL syntax → XSD syntax → security (no leaked PII/credentials) → compliance (`banking_system` required). Failures accumulate in `state["errors"]` without stopping the graph.
 
 ## Project structure
 
 ```text
-D:\Vivek\IBM-ACE
+IBM-ACE/
+├── architecture-revised.html   # full 7-layer blueprint diagram
 ├── config/
-│   └── settings.py
+│   └── settings.py               # .env-driven config
 ├── src/
 │   ├── layer1_input/
+│   │   ├── normalization.py
+│   │   ├── redaction.py
+│   │   ├── intent_extraction.py
+│   │   └── processor.py
 │   ├── layer2_nlp/
+│   │   ├── entity_extraction.py
+│   │   ├── domain_classification.py
+│   │   ├── banking_system.py
+│   │   ├── complexity.py
+│   │   ├── embedding.py
+│   │   └── processor.py
 │   ├── layer3_agents/
+│   │   ├── planning_agent.py
+│   │   ├── reasoning_agent.py
+│   │   ├── memory_agent.py
+│   │   ├── execution_agent.py
+│   │   ├── monitoring_agent.py
+│   │   ├── learning_agent.py
+│   │   └── processor.py
 │   ├── layer4_workflow/
 │   │   └── state.py
 │   └── layer5_generators/
-│       ├── local_llm.py
 │       ├── vector_db.py
-│       └── esql_gen.py
+│       ├── esql_gen.py
+│       ├── schema_gen.py
+│       ├── local_llm.py
+│       └── qa_validators.py
 ├── tests/
-├── .env
-├── main.py
-├── portal_app.py
-└── requirements.txt
+│   ├── test_layer1_input.py
+│   ├── test_layer2_nlp.py
+│   ├── test_layer3_agents.py
+│   ├── test_esql_gen.py
+│   └── test_fail_fast_validators.py
+├── main.py                       # LangGraph pipeline entry point
+├── portal_app.py                 # Streamlit UI
+├── requirements.txt
+└── .env                          # local config (not committed)
 ```
 
-The `main.py` file sits at the project root and acts as the pipeline entry point, while the `src/` tree follows the layered package structure described in the blueprint.[file:2]
+## Local stack
 
-## Setup steps
+| Service | Purpose | Default |
+|---|---|---|
+| Python venv | runtime | `.venv/` |
+| Qdrant (Docker) | vector retrieval | `http://localhost:6333` |
+| Ollama | local LLM | `http://localhost:11434` |
+| Hugging Face cache | BERT model for domain classification | `D:\hf-cache` (optional) |
 
-### 1. Create and activate the virtual environment
+Config is read from `.env` via `config/settings.py` (`QDRANT_URL`, `QDRANT_COLLECTION`, `LOCAL_LLM_*`).
+
+**Note:** `LOCAL_LLM_*` settings are not yet wired into `LocalLLMClient` — it uses hardcoded defaults (`llama3.2:3b`) unless a caller passes an explicit config.
+
+## Setup
+
+### 1. Virtual environment and dependencies
 
 ```powershell
-D:
 cd D:\Vivek\IBM-ACE
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -52,7 +179,7 @@ python -m pip install -r requirements.txt
 python -m spacy download en_core_web_sm
 ```
 
-### 2. Relocate caches to D:
+### 2. Optional — relocate caches to D:
 
 ```powershell
 $env:HF_HOME="D:\hf-cache"
@@ -60,7 +187,7 @@ $env:TRANSFORMERS_CACHE="D:\hf-cache\transformers"
 $env:PIP_CACHE_DIR="D:\hf-cache\pip"
 ```
 
-### 3. Start Qdrant in Docker Desktop
+### 3. Start Qdrant
 
 ```powershell
 docker rm -f qdrant
@@ -72,8 +199,6 @@ docker run -d `
   qdrant/qdrant
 ```
 
-This matches the blueprint's Qdrant-based Layer 5 direction and the architecture's move to a single vector database.[file:1][file:2]
-
 ### 4. Start Ollama
 
 ```powershell
@@ -81,69 +206,57 @@ ollama list
 ollama run llama3
 ```
 
-The PoC uses a local Ollama-served model instead of the OpenAI-style provider path originally assumed in the blueprint.[file:2]
+## Run
 
-## Run the PoC
+### CLI
 
 ```powershell
 cd D:\Vivek\IBM-ACE
 .\.venv\Scripts\Activate.ps1
 python main.py
-pytest -q
 ```
 
-A successful run should redact the example account number, derive simple domain metadata, seed/query Qdrant, and generate an ESQL artifact through the local LLM path.[file:2]
+On success, prints generated ESQL and XSD. On QA failure, prints validation errors instead.
 
-## Run the portal
-
-`portal_app.py` is a local Streamlit UI that collects a free-text integration requirement from the user and kicks off the same pipeline (Layers 1-6) that `main.py` runs. Requires Qdrant and Ollama running, same as above.
+### Portal (Streamlit)
 
 ```powershell
-cd D:\Vivek\IBM-ACE
-.\.venv\Scripts\Activate.ps1
 streamlit run portal_app.py
 ```
 
-This opens a browser tab (default `http://localhost:8501`) with a text box for the requirement, a sidebar showing whether Qdrant/Ollama are reachable, and a results view with the redacted input, generated ESQL/XSD, and Layer 6 validation errors if any.
+Opens `http://localhost:8501` with:
 
-## Sequence diagram
+- A text box for the integration requirement
+- Sidebar health checks for Qdrant and Ollama
+- Results: redacted input, generated ESQL/XSD, protocol config, agent logs, validation errors
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant U as User
-    participant M as main.py
-    participant L1 as Layer 1 Input
-    participant L2 as Layer 2 NLP
-    participant L3 as Layer 3 Agents
-    participant V as Qdrant
-    participant G as ESQL Generator
-    participant O as Ollama
+### Tests
 
-    U->>M: Submit natural language integration request
-    M->>L1: layer1_input_processing(state)
-    L1-->>M: cleaned_input + intent
-    M->>L2: layer2_nlp_processing(state)
-    L2-->>M: domain_metadata + embeddings
-    M->>L3: layer3_agentic_intelligence(state)
-    L3-->>M: execution_plan + agent_logs
-    M->>V: search_examples(query_vector)
-    V-->>M: retrieved ESQL patterns
-    M->>G: generate_esql_artifact(...)
-    G->>O: POST /api/generate
-    O-->>G: generated ESQL text
-    G-->>M: generated_artifacts.esql
-    M-->>U: Print ESQL output
+```powershell
+pytest -q
+
+# Individual suites
+pytest -q tests/test_layer1_input.py
+pytest -q tests/test_layer2_nlp.py
+pytest -q tests/test_layer3_agents.py
+pytest -q tests/test_fail_fast_validators.py
 ```
 
-This reflects the PoC implementation flow, while staying consistent with the architecture's Layer 1 to Layer 5 forward path and the blueprint's LangGraph-based pipeline entry design.[file:1][file:2]
+20 unit tests cover Layers 1–3, prompt construction, and QA validators. None exercise the full LangGraph pipeline, Qdrant, or Ollama end-to-end.
 
 ## Current limitations
 
-- Embeddings are placeholder vectors in the current PoC, not production-quality semantic embeddings.[file:2]
-- Qdrant is seeded with demo patterns only, so retrieval quality is intentionally limited.[file:2]
-- The architecture's Layer 6 validators, approval gate, and production feedback loops are not fully implemented in this PoC yet.[file:1]
+- Qdrant is seeded with demo patterns only — retrieval quality is limited
+- Agent memory is in-process and not persisted across runs
+- Layer 3 uses functional agent modules, not CrewAI
+- No Layer 4 orchestration node (scheduler, parallel executor, error handler)
+- No human approval gate, Layer 7 packaging, or production telemetry loop
+- `LOCAL_LLM_*` env vars do not yet control the Ollama client
 
-## Next upgrades
+## Next steps
 
-Recommended next steps are to replace placeholder embeddings with a real embedding model, add `schema_gen.py`, and introduce the fail-fast pytest-style validation flow that the architecture defines in Layer 6.[file:1][file:2]
+- Wire `LOCAL_LLM_*` settings into `LocalLLMClient`
+- Add Layer 4 workflow node (parallel execution, error handling)
+- Expand Qdrant seed data with real ACE/IIB patterns
+- Add human approval gate and production feedback loop per `architecture-revised.html`
+- Add end-to-end integration tests with mocked Qdrant/Ollama

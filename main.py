@@ -1,149 +1,127 @@
-from typing import Dict, Any
+"""
+main.py
+───────
+IBM ACE Agentic Code Generator — CLI entry point.
 
-from langgraph.graph import StateGraph, START, END
+Wires together the Layer 1-6 LangGraph pipeline defined in
+src.layer4_workflow (Layer1_Input -> Layer2_NLP -> Layer3_Agents ->
+Layer4_Orchestration -> Retrieve_Context -> {Generate_ESQL, Generate_XSD}
+-> Aggregate_Results -> Layer6_QA) and exposes build_orchestration_graph /
+run_pipeline for other callers such as portal_app.py.
 
-from src.layer1_input import InputValidationError, process_raw_input
-from src.layer2_nlp.embedding import embed_text
-from src.layer5_generators.schema_gen import generate_schema_artifact
-from src.layer5_generators.esql_gen import generate_esql_artifact
-from src.layer4_workflow.state import PipelineState
-from src.layer5_generators.qa_validators import run_fail_fast_validation, ValidationError
-from src.layer5_generators.vector_db import ensure_collection, seed_demo_patterns, search_examples
+Usage:
+  python main.py
+  python main.py --input path\\to\\requirements.txt
+"""
+from __future__ import annotations
 
-def layer1_input_processing(state: PipelineState) -> Dict[str, Any]:
-    print("[Layer 1] Redacting PII & extracting basic intent...")
-    try:
-        return process_raw_input(state["raw_input"])
-    except InputValidationError as exc:
-        return {
-            "cleaned_input": "",
-            "intents_and_entities": {},
-            "errors": state.get("errors", []) + [str(exc)],
-        }
+import argparse
 
-def layer2_nlp_processing(state: PipelineState) -> Dict[str, Any]:
-    print("[Layer 2] Analyzing domain complexity & embedding text...")
-    text = state["cleaned_input"]
-    complexity = "HIGH" if len(text) > 50 else "LOW"
+from dotenv import load_dotenv
 
-    return {
-        "domain_metadata": {
-            "banking_system": "Core-WM",
-            "complexity_assessment": complexity
-        },
-        "embeddings": embed_text(text),
-    }
+load_dotenv()
 
-def layer3_agentic_intelligence(state: PipelineState) -> Dict[str, Any]:
-    print("[Layer 3] Orchestrating agents (Planning & Reasoning)...")
-    plan = ["fetch_context_qdrant", "generate_esql", "generate_xsd"]
+from src.layer4_workflow import PipelineState, build_orchestration_graph, run_pipeline  # noqa: E402
+from src.layer5_generators.vector_db import ensure_collection, seed_demo_patterns  # noqa: E402
 
-    return {
-        "execution_plan": plan,
-        "agent_logs": ["Planning Agent: Created a 4-step generation route."]
-    }
+__all__ = ["build_orchestration_graph", "run_pipeline"]
 
-def layer5_specialized_generators(state: PipelineState) -> Dict[str, Any]:
-    print("[Layer 5] Interfacing with Qdrant & compiling Code Artifacts...")
 
-    query_text = state["cleaned_input"]
-    esql_examples = search_examples(query_text=query_text, kind="esql_pattern", limit=3)
-    schema_examples = search_examples(query_text=query_text, kind="schema_pattern", limit=2)
+SAMPLE_INPUT = """
+I need to build an IBM ACE integration that reads ISO 20022 pain.001 payment
+messages from IBM MQ, validates them against the schema, applies currency
+conversion using a REST lookup service, transforms the validated XML to JSON,
+and publishes to a downstream MQ queue for settlement processing.
 
-    esql_code = generate_esql_artifact(
-        cleaned_input=state["cleaned_input"],
-        domain_metadata=state["domain_metadata"],
-        retrieved_examples=esql_examples,
-    )
+The flow must handle malformed messages by routing to a dead-letter queue,
+log all transactions for audit (SOX requirement), and mask card numbers in
+all log output (PCI-DSS). Error handling subflows must be added to every node.
 
-    xsd_schema = generate_schema_artifact(
-        cleaned_input=state["cleaned_input"],
-        domain_metadata=state["domain_metadata"],
-        retrieved_examples=schema_examples,
-    )
+Please generate: the ESQL compute module, the message flow, the XSD validation
+schema, and a BAR deployment file with externalised MQ connection properties.
+"""
 
-    return {
-        "generated_artifacts": {
-            "esql": esql_code,
-            "xsd": xsd_schema,
-            "protocol_config": "MQ_TO_HTTP_CONFIG"
-        }
-    }
 
-def layer6_fail_fast_qa(state: PipelineState) -> Dict[str, Any]:
-    print("[Layer 6] Running fail-fast QA validators...")
+def _print_result(result: PipelineState) -> None:
+    sep = "-" * 60
+    print(f"\n{sep}")
+    print("Cleaned input (Layer 1):")
+    print(result.get("cleaned_input", ""))
 
-    esql = state["generated_artifacts"].get("esql", "")
-    xsd = state["generated_artifacts"].get("xsd", "")
+    domain_metadata = result.get("domain_metadata", {})
+    if domain_metadata:
+        print(f"\n{sep}")
+        print(f"Domain     : {domain_metadata.get('domain')}")
+        print(f"Systems    : {domain_metadata.get('banking_system')}")
+        print(f"Complexity : {domain_metadata.get('complexity_assessment')}")
 
-    try:
-        run_fail_fast_validation(
-            cleaned_input=state["cleaned_input"],
-            domain_metadata=state["domain_metadata"],
-            esql=esql,
-            xsd=xsd,
-        )
-        logs = state.get("agent_logs", []) + ["QA: All fail-fast validators passed."]
-        return {"agent_logs": logs}
-    except ValidationError as exc:
-        errors = state.get("errors", []) + [str(exc)]
-        logs = state.get("agent_logs", []) + [f"QA failed: {exc}"]
-        return {"errors": errors, "agent_logs": logs}
+    artifacts = result.get("generated_artifacts", {})
+    if artifacts.get("esql"):
+        print(f"\n{sep}")
+        print("Generated ESQL:")
+        print(artifacts["esql"])
 
-def build_orchestration_graph():
-    workflow = StateGraph(PipelineState)
+    if artifacts.get("xsd"):
+        print(f"\n{sep}")
+        print("Generated XSD:")
+        print(artifacts["xsd"])
 
-    workflow.add_node("Layer1_Input", layer1_input_processing)
-    workflow.add_node("Layer2_NLP", layer2_nlp_processing)
-    workflow.add_node("Layer3_Agents", layer3_agentic_intelligence)
-    workflow.add_node("Layer5_Generators", layer5_specialized_generators)
-    workflow.add_node("Layer6_QA", layer6_fail_fast_qa)
+    if artifacts.get("protocol_config"):
+        print(f"\n{sep}")
+        print(f"Protocol config: {artifacts['protocol_config']}")
 
-    workflow.set_entry_point("Layer1_Input")
-    workflow.add_edge("Layer1_Input", "Layer2_NLP")
-    workflow.add_edge("Layer2_NLP", "Layer3_Agents")
-    workflow.add_edge("Layer3_Agents", "Layer5_Generators")
-    workflow.add_edge("Layer5_Generators", "Layer6_QA")
-    workflow.add_edge("Layer6_QA", END)
+    agent_logs = result.get("agent_logs", [])
+    if agent_logs:
+        print(f"\n{sep}")
+        print("Agent logs:")
+        for log in agent_logs:
+            print(f"  - {log}")
 
-    return workflow.compile()
+    qa_report = result.get("qa_report", {})
+    if qa_report:
+        print(f"\n{sep}")
+        print(f"QA passed: {qa_report.get('passed')} (stage: {qa_report.get('stage')})")
 
-def build_initial_state(raw_input: str) -> PipelineState:
-    return {
-        "raw_input": raw_input,
-        "cleaned_input": "",
-        "intents_and_entities": {},
-        "domain_metadata": {},
-        "embeddings": [],
-        "execution_plan": [],
-        "agent_logs": [],
-        "errors": [],
-        "generated_artifacts": {}
-    }
+    approval = result.get("approval_bundle", {})
+    if approval:
+        print(f"\n{sep}")
+        print(f"Approval status: {approval.get('approval_status')}")
 
-def run_pipeline(raw_input: str, app=None) -> PipelineState:
-    app = app or build_orchestration_graph()
-    return app.invoke(build_initial_state(raw_input))
+    package_path = result.get("service_package_path")
+    if package_path:
+        print(f"\n{sep}")
+        print(f"Service package: {package_path}")
+
+    errors = result.get("errors", [])
+    if errors:
+        print(f"\n{sep}")
+        print("Errors:")
+        for e in errors:
+            print(f"  x {e}")
+
+    print(sep + "\n")
+
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="IBM ACE Agentic Code Generator")
+    parser.add_argument(
+        "--input",
+        type=str,
+        default=None,
+        help="Path to a requirements .txt file. Uses built-in sample if omitted.",
+    )
+    args = parser.parse_args()
+
+    if args.input:
+        with open(args.input, "r", encoding="utf-8") as f:
+            user_input = f.read()
+    else:
+        print("No --input provided; using built-in sample requirements.")
+        user_input = SAMPLE_INPUT
+
     ensure_collection()
     seed_demo_patterns()
 
     app = build_orchestration_graph()
-
-    print("--- Starting Generation Pipeline ---")
-    final_output = run_pipeline(
-        "Transform customer inbound XML message from MQ channel for account ACC-12345 into a JSON REST payload.",
-        app=app,
-    )
-    print("\n--- Pipeline Completed ---")
-
-    if final_output.get("errors"):
-        print("\nValidation errors:")
-        for err in final_output["errors"]:
-            print(f"- {err}")
-    else:
-        print("\nGenerated ESQL:\n")
-        print(final_output["generated_artifacts"]["esql"])
-        print("\nGenerated XSD:\n")
-        print(final_output["generated_artifacts"]["xsd"])
+    result = run_pipeline(user_input, app=app)
+    _print_result(result)

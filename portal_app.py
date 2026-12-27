@@ -5,6 +5,8 @@ import streamlit as st
 
 from config.settings import LOCAL_LLM_BASE_URL, QDRANT_URL
 from main import build_orchestration_graph, run_pipeline
+from src.layer7_approval import PENDING, process_approval
+from src.layer7_packaging import assemble_service_package
 from src.layer5_generators.vector_db import ensure_collection, seed_demo_patterns
 
 EXAMPLE_REQUIREMENT = (
@@ -41,8 +43,8 @@ with st.sidebar:
 
 st.title("IBM ACE Integration Generator")
 st.caption(
-    "Describe an integration requirement in plain English. Layer 1 will redact "
-    "PII from it, and the pipeline (Layers 1-6) will generate ESQL and XSD artifacts."
+    "Describe an integration requirement in plain English. The pipeline runs "
+    "Layers 1–6 (QA), Human Gate approval, and Layer 7 packaging when approved."
 )
 
 raw_input = st.text_area(
@@ -60,7 +62,7 @@ if st.button("Generate Integration Artifacts", type="primary"):
         except Exception as exc:
             st.error(f"Could not reach Qdrant at {QDRANT_URL}. Is it running? Details: {exc}")
         else:
-            with st.spinner("Running Layers 1-6..."):
+            with st.spinner("Running pipeline..."):
                 try:
                     result = run_pipeline(raw_input, app=pipeline)
                 except Exception as exc:
@@ -68,23 +70,71 @@ if st.button("Generate Integration Artifacts", type="primary"):
                     result = None
 
             if result:
-                st.subheader("Redacted input (Layer 1)")
-                st.code(result["cleaned_input"], language="text")
+                st.session_state["pipeline_result"] = result
 
-                if result.get("errors"):
-                    st.error("Validation failed (Layer 6):")
-                    for err in result["errors"]:
-                        st.write(f"- {err}")
-                else:
-                    st.success("Pipeline completed successfully.")
-                    st.subheader("Generated ESQL")
-                    st.code(result["generated_artifacts"]["esql"], language="sql")
-                    st.subheader("Generated XSD")
-                    st.code(result["generated_artifacts"]["xsd"], language="xml")
-                    st.caption(
-                        f"Protocol config: {result['generated_artifacts'].get('protocol_config', 'n/a')}"
-                    )
+if "pipeline_result" in st.session_state:
+    result = st.session_state["pipeline_result"]
 
-                with st.expander("Agent logs"):
-                    for log in result.get("agent_logs", []):
-                        st.write(f"- {log}")
+    st.subheader("Redacted input (Layer 1)")
+    st.code(result["cleaned_input"], language="text")
+
+    qa_report = result.get("qa_report", {})
+    if qa_report:
+        with st.expander("QA report (Layer 6)"):
+            st.json(qa_report)
+
+    if result.get("errors"):
+        st.error("Validation or pipeline errors:")
+        for err in result["errors"]:
+            st.write(f"- {err}")
+    else:
+        st.success("Pipeline completed successfully.")
+        artifacts = result.get("generated_artifacts", {})
+        if artifacts.get("esql"):
+            st.subheader("Generated ESQL")
+            st.code(artifacts["esql"], language="sql")
+        if artifacts.get("xsd"):
+            st.subheader("Generated XSD")
+            st.code(artifacts["xsd"], language="xml")
+        if artifacts.get("protocol_config"):
+            st.caption(f"Protocol config: {artifacts['protocol_config']}")
+
+    approval = result.get("approval_bundle", {})
+    if approval:
+        with st.expander("Approval (Human Gate)"):
+            st.write(approval.get("risk_summary", ""))
+            st.write(f"Status: **{approval.get('approval_status', 'unknown')}**")
+
+    package_path = result.get("service_package_path")
+    if package_path:
+        st.subheader("Service package (Layer 7)")
+        st.code(package_path, language="text")
+        try:
+            with open(package_path, "rb") as package_file:
+                st.download_button(
+                    "Download package (.zip)",
+                    data=package_file,
+                    file_name=package_path.split("\\")[-1].split("/")[-1],
+                    mime="application/zip",
+                )
+        except OSError:
+            st.warning("Package file is not readable from disk.")
+
+    if (
+        not result.get("errors")
+        and qa_report.get("passed")
+        and approval.get("approval_status") == PENDING
+    ):
+        st.warning("Banking-domain artifacts require reviewer approval before packaging.")
+        reviewer = st.text_input("Reviewer name")
+        if st.button("Approve and build package") and reviewer.strip():
+            merged = dict(result)
+            merged.update(process_approval(result, reviewer=reviewer.strip(), approved=True))
+            package_path = assemble_service_package(merged)
+            merged["service_package_path"] = package_path
+            st.session_state["pipeline_result"] = merged
+            st.rerun()
+
+    with st.expander("Agent logs"):
+        for log in result.get("agent_logs", []):
+            st.write(f"- {log}")
